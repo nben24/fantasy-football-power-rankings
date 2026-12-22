@@ -299,12 +299,15 @@ with your own path, then `launchctl bootstrap gui/$(id -u) <that file>`:
   <key>ProgramArguments</key>
   <array>
     <string>/bin/zsh</string><string>-c</string>
-    <string>cd "/path/to/fantasy-football-power-rankings" &amp;&amp; exec .venv/bin/python scripts/weekly_run.py --notify --quiet</string>
+    <string>cd "/path/to/fantasy-football-power-rankings" &amp;&amp; exec caffeinate -is .venv/bin/python scripts/weekly_run.py --notify --quiet</string>
   </array>
   <key>StandardOutPath</key><string>/Users/you/Library/Logs/fantasy-power-rankings.log</string>
   <key>StandardErrorPath</key><string>/Users/you/Library/Logs/fantasy-power-rankings.log</string>
   <key>StartCalendarInterval</key>
   <array>
+    <dict><key>Weekday</key><integer>2</integer><key>Hour</key><integer>6</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Weekday</key><integer>2</integer><key>Hour</key><integer>7</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Weekday</key><integer>2</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>0</integer></dict>
     <dict><key>Weekday</key><integer>2</integer><key>Hour</key><integer>9</integer><key>Minute</key><integer>0</integer></dict>
     <dict><key>Weekday</key><integer>2</integer><key>Hour</key><integer>10</integer><key>Minute</key><integer>0</integer></dict>
     <dict><key>Weekday</key><integer>2</integer><key>Hour</key><integer>11</integer><key>Minute</key><integer>0</integer></dict>
@@ -313,9 +316,29 @@ with your own path, then `launchctl bootstrap gui/$(id -u) <that file>`:
 </plist>
 ```
 
-The 10 and 11 o'clock entries are free retries in case ESPN hasn't finalised the week by 9. Keep
-the log paths outside `~/Documents`: launchd refuses to open them there and the job exits with
+The later entries are free retries in case ESPN hasn't finalised the week by 6. `caffeinate` keeps
+the Mac awake until the job finishes; without it, a Mac woken only for the job falls back asleep
+and freezes it halfway through. To wake a sleeping, plugged-in Mac in time, run
+`sudo pmset repeat wake T 05:55:00`. Keep the log paths outside `~/Documents`: launchd refuses to open them there and the job exits with
 code 78 before Python starts.
+
+## Playoffs
+
+ESPN says when the regular season ends, so the switch is automatic. From then on the column stops
+being a ranking and becomes a handful of storylines about the bracket.
+
+- **The bracket is computed, not inferred.** Seeds, byes, who advanced, who is out, consolation
+  games, next week's matchups and their earlier meetings all come from ESPN and are given to the
+  writer as facts. Results are printed by code above the storylines.
+- **Records stay at their regular-season value**, and reconciliation fails if a playoff game moves
+  one.
+- **Two model calls instead of three**: write, then fact-check. Any number in the column that isn't
+  in the data is flagged for the check, and again in the app if it survives.
+- **Championship week** adds the champion and season awards, with season superlatives computed from
+  every regular-season game. After that the scheduled run reports "season is over" and stops.
+
+This works for one-week rounds. A league with two-week playoff rounds stops with an error rather
+than calling a half-finished round final.
 
 ## Website
 
@@ -361,7 +384,7 @@ pip install -r requirements-dev.txt
 python -m pytest tests/ -q
 ```
 
-**195 tests, running in a couple of seconds.** The suite uses hand-built fixtures exclusively — no
+**219 tests, running in a couple of seconds.** The suite uses hand-built fixtures exclusively — no
 screenshots, no API calls, no cost — and covers the ranking mathematics, team-name normalization
 and alias resolution, storyline lifecycle, occurrence detection, week-over-week reconciliation
 (including deliberately corrupted inputs to confirm the checks actually fail), output
@@ -377,6 +400,8 @@ src/
   data_validation.py    Name normalization, shape checks, week-over-week reconciliation
   occurrences.py        Deterministic detection of what happened this week
   rankings.py           The weighted power-ranking model
+  playoffs.py           The bracket from ESPN, and the playoff storylines column
+  column.py             Writes one week's column; the app and scheduled run both use it
   narratives.py         Angle finding, writeup generation, editorial critique, profiling
   espn_sync.py          Direct ESPN pull, emitting the same shape as screenshot extraction
   weekly_run.py         Unattended per-league run, used by scripts/weekly_run.py

@@ -283,3 +283,49 @@ def test_a_reversal_keeps_the_no_show_it_replaced():
     kinds = {o["kind"] for o in det["teams"]["Doc"]}
     assert {"lineup_reversal", "started_did_not_play"} <= kinds
     assert "bench_disaster" not in kinds
+
+
+def _with_odds(pcts_by_week):
+    league = build_league_from_matchups("Odds", {
+        1: [("A", 100.0, "B", 120.0), ("C", 110.0, "D", 115.0)],
+        2: [("A", 125.0, "C", 105.0), ("B", 118.0, "D", 112.0)],
+    })
+    for wk, pct in pcts_by_week.items():
+        for t in league["weeks"][str(wk)]["teams"]:
+            if t["name"] == "A":
+                t["playoff_pct"] = pct
+    return league
+
+
+def _odds_text(league):
+    detected, _ = _detect(league, 2)
+    return next(o["text"] for o in detected["teams"]["A"] if o["kind"] == "playoff_longshot")
+
+
+def test_longshot_odds_that_rose_are_not_called_a_fall():
+    """A team won and went from 0.55% to 2.05%; the fact said "down
+    to 2.05%" and the column told them their odds went down."""
+    text = _odds_text(_with_odds({1: 0.55, 2: 2.05}))
+    assert "down" not in text and "up to 2.05%" in text
+
+
+def test_longshot_odds_that_fell_still_say_so():
+    assert "down to 1.5%" in _odds_text(_with_odds({1: 4.0, 2: 1.5}))
+
+
+def test_longshot_odds_without_history_make_no_direction_claim():
+    text = _odds_text(_with_odds({2: 1.5}))
+    assert "down" not in text and "up" not in text
+
+
+def test_a_player_who_paid_off_in_between_is_not_a_reversal():
+    """Benched Carnell Tate for 22.1, then started him for 33.7 and 23.2, then
+    for 5.1. The column roasted that as being wrong about him both ways."""
+    def lineup(tate, started):
+        return [
+            {"name": "Tate", "position": "WR", "slot": "WR" if started else "BE", "started": started, "points": tate},
+            {"name": "Bench guy" if started else "Starter", "position": "WR", "slot": "BE" if started else "WR", "started": not started,
+             "points": 20.0 if started else 5.0}]
+    now, benched = lineup(5.1, True), (12, lineup(22.1, False))
+    assert occurrences.lineup_reversal(now, [benched]) is not None
+    assert occurrences.lineup_reversal(now, [benched, (13, lineup(33.7, True))]) is None

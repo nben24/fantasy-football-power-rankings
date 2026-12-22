@@ -14,7 +14,7 @@ A delta only needs the immediately preceding week to be checkable.
 
 import re
 
-from src import memory
+from src import memory, playoffs
 
 RECON_TOLERANCE = 0.05  # scores carry 2 decimals; allow for a rounding wobble
 
@@ -72,6 +72,9 @@ def normalize_extracted_data(league: dict, extracted: dict) -> dict:
     # every bench decision and no-show for it was dropped without a trace.
     for entry in extracted.get("lineups", []) or []:
         entry["team"] = memory.normalize_team_name(league, entry["team"])
+
+    if extracted.get("playoffs"):
+        playoffs.rename(extracted["playoffs"], lambda n: memory.normalize_team_name(league, n))
 
     return extracted
 
@@ -190,7 +193,9 @@ def reconcile_week(league: dict, week: int, extracted: dict) -> list[dict]:
         rec_now, rec_prev = _parse_record(team.get("record")), _parse_record(prev.get("record"))
         if rec_now and rec_prev:
             dw, dl = rec_now[0] - rec_prev[0], rec_now[1] - rec_prev[1]
-            expected = (1, 0) if won else (0, 1)
+            # Records are regular-season only, so a playoff game must not move one.
+            in_playoffs = bool(extracted.get("playoffs"))
+            expected = (0, 0) if in_playoffs else (1, 0) if won else (0, 1)
             if (dw, dl) != expected:
                 verb = "won" if won else "lost"
                 results.append({"team": name, "check": "record", "status": "fail",

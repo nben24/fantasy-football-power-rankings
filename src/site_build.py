@@ -21,7 +21,7 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
-from src import memory, narratives
+from src import memory, narratives, playoffs
 
 ROOT = Path(__file__).resolve().parent.parent
 TEMPLATE = ROOT / "site" / "template.html"
@@ -124,9 +124,34 @@ def league_data(league: dict, preview: bool = False) -> dict | None:
                  if m.get("score_a") is not None and m.get("score_b") is not None]
         awards = [{"title": a.get("title"), "team": C(a.get("team")), "reason": a.get("reason")}
                   for a in wr.get("awards", [])]
-        out.append({"week": wk, "theme": wr.get("week_theme", ""), "recap": wr.get("recap", ""),
-                    "rows": rows, "tiers": tiers, "games": games, "awards": awards})
+        entry = {"week": wk, "theme": wr.get("week_theme", ""), "recap": wr.get("recap", ""),
+                 "rows": rows, "tiers": tiers, "games": games, "awards": awards}
+        if playoffs.is_playoff_column(w):
+            entry["playoffs"] = _bracket_data(w["playoffs"], wr, C)
+        out.append(entry)
     return {"name": league["name"], "season": league.get("espn_season"), "teams": teams, "weeks": out}
+
+
+def _bracket_data(info: dict, wr: dict, C) -> dict:
+    """The bracket as it stood that week, and that week's storylines."""
+    st = playoffs.status(info)
+    seed = {C(k): v for k, v in info["seeds"].items()}
+
+    def game(g):
+        side = lambda n, s: {"team": C(n), "seed": seed.get(C(n)), "score": s,  # noqa: E731
+                             "won": bool(g["winner"]) and g["winner"] == n} if n else None
+        return {"a": side(g["a"], g["sa"]), "b": side(g["b"], g["sb"]), "bye": not g["b"]}
+
+    rounds = [{"name": r["round"], "games": [game(g) for g in r["games"]]} for r in info["bracket"]]
+    if info["next"]:
+        rounds.append({"name": playoffs.round_name(info["week"] + 1, info["final_week"]),
+                       "games": [game(g) for g in info["next"]]})
+    return {"round": info["round"], "rounds": rounds, "champion": C(st["champion"]) or None,
+            "alive": [C(n) for n in st["alive"]],
+            "bracket_teams": [C(n) for g in info["games"] if g["type"] == playoffs.BRACKET
+                              for n in (g["a"], g["b"]) if n],
+            "storylines": [{"title": s["title"], "text": s["text"], "teams": [C(t) for t in s["teams"]]}
+                           for s in wr.get("storylines", [])]}
 
 
 def _clean_subtitle(s) -> str:
@@ -299,7 +324,17 @@ def og_image(data: dict, week: dict, path: Path) -> None:
         d.text((pad, y), ln, font=theme_font, fill="#f0efec")
         y += 86
     top = week["rows"][0] if week["rows"] else None
-    if top:
+    bracket = week.get("playoffs")
+    if bracket:
+        d.line((pad, H - 140, W - pad, H - 140), fill="#33332f", width=2)
+        label = "CHAMPION" if bracket["champion"] else "STILL ALIVE"
+        names = _plain(bracket["champion"] or "  ·  ".join(bracket["alive"]))
+        d.text((pad, H - 122), label, font=_font(_DISPLAY_FONTS, 32), fill="#eb6834")
+        size = 40
+        while size > 18 and d.textlength(names, font=_font(_BODY_FONTS, size)) > W - 2 * pad:
+            size -= 2
+        d.text((pad, H - 74), names, font=_font(_BODY_FONTS, size), fill="#f0efec")
+    elif top:
         d.line((pad, H - 140, W - pad, H - 140), fill="#33332f", width=2)
         d.text((pad, H - 118), "#1", font=_font(_DISPLAY_FONTS, 64), fill="#eb6834")
         d.text((pad + 100, H - 112), _plain(top["label"]), font=_font(_BODY_FONTS, 40), fill="#f0efec")

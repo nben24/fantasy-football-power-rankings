@@ -124,6 +124,10 @@ def lineup_reversal(current: list[dict], earlier: list[tuple[int, list[dict]]]) 
                 q = next((q for q in pl2 if q.get("name") == p.get("name")), None)
                 if q and bool(q.get("started")) == bool(p.get("started")) and q.get("points") is not None:
                     between.append((w2, q["points"]))
+            # Benched for 22, then started for 34 and 23, then started for 5
+            # isn't "wrong both times": starting him had been working.
+            if p.get("started") and any(pts >= (then.get("points") or 0) / 2 for _, pts in between):
+                break
             if best is None or total > best[0]:
                 best = (total, p, then, wk, between)
             break
@@ -321,6 +325,8 @@ def detect(league: dict, week: int, ranked: list[dict]) -> dict:
             elif g["own"] <= min(prior) - EXTREME_MARGIN:
                 add(name, "low_water", f"{_fmt(g['own'])} -- their worst score {span}", 7)
 
+    # Rank moves and playoff odds mean nothing once the bracket is set.
+    in_playoffs = bool(week_data.get("playoffs"))
     for r in ranked:
         name = r["name"]
         t = next((x for x in week_data.get("teams", []) if x["name"] == name), {})
@@ -335,6 +341,8 @@ def detect(league: dict, week: int, ranked: list[dict]) -> dict:
         if prev_streak and streak and prev_streak[0] != streak[0] and prev_streak[1] >= NOTABLE_STREAK:
             word = "winning" if prev_streak[0] == "W" else "losing"
             add(name, "streak_snapped", f"{prev_streak[1]}-game {word} streak ended this week", 9)
+        if in_playoffs:
+            continue
 
         if r.get("previous_rank") is not None and r.get("rank_change"):
             move = r["rank_change"]
@@ -344,11 +352,19 @@ def detect(league: dict, week: int, ranked: list[dict]) -> dict:
 
         pct = t.get("playoff_pct")
         if pct is not None:
+            prev_pct = _prev_playoff_pct(league, week, name)
             if pct <= PLAYOFF_LONGSHOT:
-                add(name, "playoff_longshot", f"playoff odds down to {_fmt(pct)}%", 6)
+                # "Down to" was hard-coded, so a team that won and went from
+                # 0.55% to 2.05% was told its odds fell -- and the column said so.
+                if prev_pct is None or abs(pct - prev_pct) < 0.01:
+                    phrase = f"playoff odds at {_fmt(pct)}%"
+                elif pct > prev_pct:
+                    phrase = f"playoff odds up to {_fmt(pct)}% (from {_fmt(prev_pct)}%), still a longshot"
+                else:
+                    phrase = f"playoff odds down to {_fmt(pct)}% (from {_fmt(prev_pct)}%)"
+                add(name, "playoff_longshot", phrase, 6)
             elif pct >= PLAYOFF_NEAR_LOCK:
                 add(name, "playoff_lock", f"playoff odds at {_fmt(pct)}%", 5)
-            prev_pct = _prev_playoff_pct(league, week, name)
             if prev_pct is not None and abs(pct - prev_pct) >= 20:
                 direction = "rose" if pct > prev_pct else "fell"
                 add(name, "playoff_swing",

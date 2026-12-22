@@ -15,6 +15,8 @@ import os
 
 from espn_api.football import League
 
+from src import playoffs
+
 BENCH_SLOTS = {"BE"}
 RESERVE_SLOTS = {"IR"}
 NON_STARTING_SLOTS = BENCH_SLOTS | RESERVE_SLOTS
@@ -150,6 +152,10 @@ def build_week(league: League, week: int) -> dict:
     )
     is_current = week >= latest
 
+    # ESPN's records stop at the regular season. Counting playoff games too
+    # turned a 9-5 team into a 10-5 one in the column header.
+    record_week = playoffs._regular_season_weeks(league) if playoffs.is_playoff_week(league, week) else week
+
     standings_order = {}
     try:
         standings_order = {
@@ -165,7 +171,7 @@ def build_week(league: League, week: int) -> dict:
             {
                 "name": t.team_name,
                 "manager": _manager_name(t),
-                "record": state["record"],
+                "record": team_state_through(t, record_week)["record"],
                 "points_for": state["points_for"],
                 "points_against": state["points_against"],
                 "standing": standings_order.get(t.team_name) or (t.standing if is_current else None),
@@ -207,7 +213,7 @@ def build_week(league: League, week: int) -> dict:
                 {"team": team.team_name, "players": [_player_row(p) for p in lineup]}
             )
 
-    return {
+    out = {
         "week": week,
         "teams": teams,
         "matchups": matchups,
@@ -216,6 +222,10 @@ def build_week(league: League, week: int) -> dict:
         "uncertain_notes": [],
         "source": "espn_api",
     }
+    bracket = playoffs.snapshot(league, week)
+    if bracket:
+        out["playoffs"] = bracket
+    return out
 
 
 def league_team_names(league_id: int, year: int, espn_s2=None, swid=None) -> list[str]:

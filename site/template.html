@@ -124,6 +124,17 @@ details.tv{margin-top:10px;font-size:14px} details.tv summary{cursor:pointer;col
 .bumpinfo:hover{text-decoration:underline}
 .bumpsvg{width:100%;overflow:hidden}
 .bumpsvg svg{display:block}
+.bracket{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(210px,1fr);gap:14px;margin-top:18px}
+.round{display:flex;flex-direction:column;gap:10px;justify-content:space-around}
+.round h4{margin:0;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.round .game .seed{color:var(--ink-3);font-weight:500;margin-right:6px}
+.round .games{display:flex;flex-direction:column;gap:10px;flex:1;justify-content:space-around}
+.champ{background:var(--surface);border:2px solid var(--hot);border-radius:14px;padding:18px;margin-top:18px}
+.champ b{display:block;font-family:var(--display);font-weight:400;font-size:clamp(30px,7vw,52px);line-height:1.1}
+.story{border-bottom:1px solid var(--line);padding:20px 0}
+.story h3{font-family:var(--display);font-weight:400;text-transform:uppercase;font-size:24px;line-height:1.2;margin:0}
+.story p{margin:8px 0 0;font-size:17px;max-width:68ch}
+@media (max-width:520px){.bracket{grid-auto-flow:row;grid-auto-columns:auto}}
 .foot{margin-top:56px;color:var(--ink-3);font-size:13px;text-align:center}
 @media (max-width:520px){.row{grid-template-columns:42px 1fr}.rk{font-size:32px}}
 </style>
@@ -390,6 +401,32 @@ function lhead(lg){
   return `<div class="lhead"><div class="kicker">${lg.season || ''} season · through week ${last}</div><h1 class="display">${esc(lg.name)}</h1></div>`;
 }
 
+/* Ranks, luck and records are regular-season things. A playoff week has byes
+   and consolation games, so counting it would bend every one of them. */
+function regular(lg){
+  const weeks = lg.weeks.filter(w => !w.playoffs);
+  return weeks.length ? {...lg, weeks} : lg;
+}
+function scoreCard(g){
+  const aw = g.sa > g.sb;
+  return `<div class="game"><div class="${aw ? 'w' : 'l'}"><span>${esc(g.a)}</span><span>${fmt(g.sa)}</span></div><div class="${aw ? 'l' : 'w'}"><span>${esc(g.b)}</span><span>${fmt(g.sb)}</span></div></div>`;
+}
+function bracketHtml(p){
+  const side = (s, open) => `<div class="${s.won || open ? 'w' : 'l'}"><span><span class="seed">${s.seed ?? ''}</span>${esc(s.team)}</span><span>${s.score == null ? '' : fmt(s.score)}</span></div>`;
+  const card = g => g.bye
+    ? `<div class="game">${side(g.a, true)}<div class="l"><span>Bye</span></div></div>`
+    : `<div class="game">${side(g.a, g.a.score == null)}${side(g.b, g.b.score == null)}</div>`;
+  return `<div class="bracket">${p.rounds.map(r => `<div class="round"><h4>${esc(r.name)}</h4><div class="games">${r.games.map(card).join('')}</div></div>`).join('')}</div>`;
+}
+function playoffBody(lg, w){
+  const p = w.playoffs, others = w.games.filter(g => !p.bracket_teams.includes(g.a));
+  return `${p.champion ? `<div class="champ"><div class="kicker">Champion</div><b>${esc(p.champion)}</b></div>` : ''}
+    ${bracketHtml(p)}
+    <section class="sec">${p.storylines.map(s => `<article class="story"><h3>${esc(s.title)}</h3><p>${esc(s.text)}</p></article>`).join('')}</section>
+    ${w.awards.length ? `<section class="sec"><h2>Season awards</h2><div class="awards">${w.awards.map(a => `<div class="award"><div class="t">${esc(a.title)}</div><div class="w">${teamLink(lg, a.team)}</div><div class="r">${esc(a.reason)}</div></div>`).join('')}</div></section>` : ''}
+    ${others.length ? `<section class="sec"><h2>Everybody else</h2><p class="sub">Consolation games.</p><div class="board">${others.map(scoreCard).join('')}</div></section>` : ''}`;
+}
+
 function weekView(lg, n){
   const i = lg.weeks.findIndex(w => w.week === n); const w = lg.weeks[i < 0 ? lg.weeks.length-1 : i];
   const prev = lg.weeks[lg.weeks.indexOf(w) - 1], next = lg.weeks[lg.weeks.indexOf(w) + 1];
@@ -405,19 +442,17 @@ function weekView(lg, n){
     <div class="weekbar"><a href="${prev ? U.week(prev.week) : '#'}" aria-disabled="${!prev}" aria-label="Previous week">◀</a>
       <select aria-label="Week" onchange="location.href=U.week(this.value)">${lg.weeks.map(x => `<option value="${x.week}" ${x === w ? 'selected' : ''}>Week ${x.week}</option>`).join('')}</select>
       <a href="${next ? U.week(next.week) : '#'}" aria-disabled="${!next}" aria-label="Next week">▶</a></div>
-    <h2 class="display theme-line">${esc(w.theme)}</h2><p class="recap">${esc(w.recap)}</p>
+    <h2 class="display theme-line">${esc(w.theme)}</h2>${w.playoffs ? playoffBody(lg, w) : `<p class="recap">${esc(w.recap)}</p>
     ${tierHtml}${leftover.map(row).join('')}
     <section class="sec"><h2>Awards</h2><div class="awards">${w.awards.map(a => `<div class="award"><div class="t">${esc(a.title)}</div><div class="w">${teamLink(lg, a.team)}</div><div class="r">${esc(a.reason)}</div></div>`).join('')}</div></section>
-    <section class="sec"><h2>Scoreboard</h2><div class="board">${w.games.map(g => {
-      const aw = g.sa > g.sb;
-      return `<div class="game"><div class="${aw ? 'w' : 'l'}"><span>${esc(g.a)}</span><span>${fmt(g.sa)}</span></div><div class="${aw ? 'l' : 'w'}"><span>${esc(g.b)}</span><span>${fmt(g.sb)}</span></div></div>`;
-    }).join('')}</div></section>`;
+    <section class="sec"><h2>Scoreboard</h2><div class="board">${w.games.map(scoreCard).join('')}</div></section>`}`;
 }
 
-function seasonView(lg){
+function seasonView(full){
+  const lg = regular(full);
   const S = season(lg), recs = records(lg, S.games);
   const trophies = {};
-  for (const w of lg.weeks) for (const a of w.awards) if (a.team) (trophies[a.team] ||= []).push({...a, week: w.week});
+  for (const w of full.weeks) for (const a of w.awards) if (a.team) (trophies[a.team] ||= []).push({...a, week: w.week});
   const rows = lg.teams.map(t => ({n:t.name, ...S.s[t.name]})).sort((a, b) => b.luck - a.luck);
   return `${lhead(lg)}${tabs(lg, 'season')}
     <section class="sec"><h2>Lucky or good?</h2><p class="sub">Every team's real record against the record it would have if it played the whole league every week. Above the line, the schedule has been kind.</p>
@@ -427,30 +462,34 @@ function seasonView(lg){
       <details class="tv"><summary>Show as a table</summary><div class="scroll"><table class="t"><tr><th>Team</th><th>Record</th><th>All-play</th><th>Expected W</th><th>Luck</th><th>Points</th></tr>
       ${rows.map(r => `<tr><td>${esc(r.n)}</td><td>${r.w}-${r.l}${r.t ? '-' + r.t : ''}</td><td>${Math.round(r.ap*100)}%</td><td>${fmt(r.expW)}</td><td>${r.luck >= 0 ? '+' : ''}${fmt(r.luck)}</td><td>${Math.round(r.pf)}</td></tr>`).join('')}</table></div></details></div></section>
     <section class="sec"><h2>The rank race</h2><p class="sub">Power rank every week. Pick a team, or tap a line, to follow it.</p><div class="panel" id="bump"></div></section>
-    <section class="sec"><h2>Records</h2><p class="sub">Season highs and lows so far.</p><div class="records">${recs.map(r => `<div class="rec"><div class="k">${r.fame ? '🏆' : '💀'} ${esc(r.k)}</div><div class="v">${esc(r.v)}</div><div class="d">${teamLink(lg, r.team)}<br>${esc(r.d)}</div></div>`).join('')}</div></section>
+    <section class="sec"><h2>Records</h2><p class="sub">Regular-season highs and lows.</p><div class="records">${recs.map(r => `<div class="rec"><div class="k">${r.fame ? '🏆' : '💀'} ${esc(r.k)}</div><div class="v">${esc(r.v)}</div><div class="d">${teamLink(lg, r.team)}<br>${esc(r.d)}</div></div>`).join('')}</div></section>
     <section class="sec"><h2>Trophy case</h2><p class="sub">Every award handed out this season.</p>
       <div class="scroll"><table class="t"><tr><th>Team</th><th style="text-align:left">Awards</th></tr>
       ${Object.entries(trophies).sort((a, b) => b[1].length - a[1].length).map(([t, list]) => `<tr><td>${teamLink(lg, t)}</td><td style="text-align:left">${list.map(a => `<span class="trophy" title="${esc(a.reason)}">W${a.week} · ${esc(a.title)}</span>`).join('')}</td></tr>`).join('')}</table></div></section>`;
 }
 
-function teamsView(lg){
+function teamsView(full){
+  const lg = regular(full);
   const w = lg.weeks[lg.weeks.length-1];
   return `${lhead(lg)}${tabs(lg, 'teams')}<div class="teamgrid">${w.rows.map(r => `<a href="${U.team(slugOf(lg, r.team))}"><b>${r.rank}</b><div><div style="font-weight:700">${esc(r.label)}</div><div class="meta">${esc(metaLine(r))}</div></div></a>`).join('')}</div>`;
 }
 
-function teamView(lg, slug){
+function teamView(full, slug){
+  const lg = regular(full);
   const t = lg.teams.find(x => x.slug === slug); if (!t) return teamsView(lg);
   const S = season(lg), x = S.s[t.name], ch = teamCharts(lg, S, t.name);
   const last = lg.weeks[lg.weeks.length-1].rows.find(r => r.team === t.name) || {};
-  const sheet = lg.weeks.slice().reverse().map(w => {
+  const sheet = full.weeks.slice().reverse().map(w => {
+    if (w.playoffs) return w.playoffs.storylines.filter(s => s.teams.includes(t.name)).map(s =>
+      `<div class="sheet"><div class="wk"><a href="${U.week(w.week)}">Week ${w.week}</a> · ${esc(w.playoffs.round)} · ${esc(s.title)}</div><p>${esc(s.text)}</p></div>`).join('');
     const r = w.rows.find(r => r.team === t.name); if (!r || !r.writeup) return '';
     const tier = w.tiers.find(ti => ti.teams.includes(t.name));
     return `<div class="sheet"><div class="wk"><a href="${U.week(w.week)}">Week ${w.week}</a> · #${r.rank}${tier ? ' · ' + esc(tier.name) : ''}</div><p>${esc(r.writeup)}</p></div>`;
   }).join('');
-  const awards = lg.weeks.flatMap(w => w.awards.filter(a => a.team === t.name).map(a => ({...a, week: w.week})));
+  const awards = full.weeks.flatMap(w => w.awards.filter(a => a.team === t.name).map(a => ({...a, week: w.week})));
   const best = Math.min(...x.ranks.map(r => r.rank)), worst = Math.max(...x.ranks.map(r => r.rank));
   return `${lhead(lg)}${tabs(lg, 'teams')}
-    <div class="lhead" style="padding-top:20px"><div class="kicker">#${last.rank} this week</div><h1 class="display" style="font-size:clamp(30px,6vw,48px)">${esc(t.name)}</h1><div class="meta">${esc(metaLine(last))}</div></div>
+    <div class="lhead" style="padding-top:20px"><div class="kicker">#${last.rank} ${full.weeks.some(w => w.playoffs) ? 'at the end of the regular season' : 'this week'}</div><h1 class="display" style="font-size:clamp(30px,6vw,48px)">${esc(t.name)}</h1><div class="meta">${esc(metaLine(last))}</div></div>
     <div class="trow">
       <div class="stat"><div class="k">Record</div><div class="v">${x.w}-${x.l}${x.t ? '-' + x.t : ''}</div></div>
       <div class="stat"><div class="k">All-play record</div><div class="v">${Math.round(x.ap*100)}%</div></div>
@@ -472,7 +511,7 @@ function teamView(lg, slug){
   else html = weekView(lg, r.week || lg.weeks[lg.weeks.length-1].week);
   const app = $('#app');
   app.innerHTML = html + `<div class="foot">Updated ${esc(SITE.updated)}</div>`;
-  bindTips(app); const b = app.querySelector('#bump'); if (b) mountBump(b, lg, season(lg));
+  bindTips(app); const b = app.querySelector('#bump'); if (b) mountBump(b, regular(lg), season(regular(lg)));
 })();
 </script>
 </body>

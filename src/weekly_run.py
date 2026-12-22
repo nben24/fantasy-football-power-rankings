@@ -22,7 +22,7 @@ import traceback
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from src import data_validation, espn_sync, memory, narratives, rankings
+from src import column, data_validation, espn_sync, memory, narratives, playoffs
 
 log = logging.getLogger("weekly_run")
 
@@ -79,6 +79,10 @@ def week_is_final(league_client, week: int) -> bool:
     if not teams:
         return False
     for t in teams:
+        # A playoff bye is a game against yourself and never gets a result.
+        schedule = getattr(t, "schedule", None) or []
+        if len(schedule) >= week and schedule[week - 1] is t:
+            continue
         outcomes = getattr(t, "outcomes", None) or []
         if len(outcomes) < week or outcomes[week - 1] not in ("W", "L", "T"):
             return False
@@ -107,6 +111,11 @@ def run_league(league_id: str, dry_run: bool = False, week: int | None = None,
         client = espn_sync.connect(int(espn_id), season)
         wk = int(week) if week else target_week(client, league)
         result.week = wk
+        last = playoffs.final_week(client)
+        if not week and last and wk > last:
+            result.week, result.status = last, "skipped"
+            result.detail = "season is over"
+            return result
         if not week and not week_is_final(client, wk):
             result.status = "waiting"
             result.detail = f"week {wk} isn't final on ESPN yet"
@@ -133,6 +142,8 @@ def run_league(league_id: str, dry_run: bool = False, week: int | None = None,
             "events": existing.get("events", []),
             "source": "espn_api",
         }
+        if pulled.get("playoffs"):
+            week_data["playoffs"] = pulled["playoffs"]
         memory.save_week(league, wk, week_data)
 
         if failed:
@@ -146,23 +157,15 @@ def run_league(league_id: str, dry_run: bool = False, week: int | None = None,
             result.detail = f"{ok} checks passed; generation skipped (dry run)"
             return result
 
-        ranked = rankings.compute_power_rankings(league, wk)
-        week_data["rankings"] = ranked
-        memory.save_week(league, wk, week_data)
-
-        context_text = week_data.get("context", "")
-        angles = narratives.find_comedic_angles(league, wk, ranked, context_text)
-        narratives.apply_storyline_updates(league, wk, angles.get("storyline_updates", []))
-        capped = narratives.cap_fraud_lens_angles(angles.get("team_angles", []), ranked)
-        draft = narratives.generate_writeups(league, wk, ranked, context_text, capped)
-        final = narratives.critique_and_revise(league, wk, ranked, context_text, draft)
-
-        week_data["writeups"] = final
-        week_data["angles"] = capped
-        memory.save_week(league, wk, week_data)
+        final = column.write_week(league, wk, week_data)
+        result.status = "generated"
+        if final.get("format") == playoffs.FORMAT:
+            odd = final.get("check_numbers") or []
+            result.detail = (f"playoff column, {len(final['storylines'])} storylines"
+                             + (f", numbers to double-check: {', '.join(odd)}" if odd else ""))
+            return result
 
         result.profile = narratives.profile_writeups(final.get("team_writeups", []))
-        result.status = "generated"
         viol = len(result.profile.get("violations") or [])
         result.detail = (
             f"{result.profile.get('n')} writeups, mean {result.profile.get('mean_words')}w"

@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from src import data_extraction, data_validation, espn_sync, memory, narratives, rankings, site_build
+from src import column, data_extraction, data_validation, espn_sync, memory, narratives, playoffs, site_build
 
 st.set_page_config(page_title="Fantasy Power Rankings", page_icon="🏈", layout="wide")
 
@@ -78,6 +78,8 @@ def format_rankings_imessage(league_name: str, week: int, week_data: dict) -> st
     characters. Emoji, caps, and blank-line spacing carry the visual hierarchy
     instead, the same way the reference-style columns this app is calibrated
     against are actually written."""
+    if playoffs.is_playoff_column(week_data):
+        return playoffs.format_text(league_name, week, week_data, DIVIDER)
     theme = week_data.get("writeups", {}).get("week_theme")
     lines = [f"🏆 WEEK {week} POWER RANKINGS — {league_name}"]
     if theme:
@@ -159,6 +161,9 @@ def _regenerate_writeup_ui(league: dict, week: int, week_data: dict, team_name: 
 
 
 def render_week(league: dict, week: int, week_data: dict, context: str):
+    if playoffs.is_playoff_column(week_data):
+        render_playoff_week(league, week, week_data, context)
+        return
     theme = week_data.get("writeups", {}).get("week_theme")
     if theme:
         st.markdown(f"#### _{theme}_")
@@ -199,19 +204,11 @@ def render_week(league: dict, week: int, week_data: dict, context: str):
         st.markdown("## 📰 This Week in the League")
         st.write(recap)
 
-    full_text = format_rankings_imessage(league["name"], week, week_data)
-    st.markdown("### Export (formatted for iMessage / group chat)")
-    st.code(full_text, language=None)
-    st.download_button(
-        "⬇️ Download TXT",
-        full_text,
-        file_name=f"week_{week}_rankings.txt",
-        key=f"download_{context}_{league['id']}_{week}",
-    )
+    _export_ui(league, week, week_data, context)
 
 
-def regenerate_week_writeups(league: dict, week: int) -> dict:
-    """Re-run the narrative pipeline over a week's already-extracted data.
+def regenerate_week_writeups(league: dict, week: int, feedback: str = "") -> dict:
+    """Re-run the writing over a week's already-extracted data.
 
     Skips the vision call entirely -- the scores, context and matchups are
     already stored. Rolls back that week's storyline events first, since
@@ -220,24 +217,54 @@ def regenerate_week_writeups(league: dict, week: int) -> dict:
     week_data = memory.get_week(league, week)
     if not week_data:
         raise ValueError(f"No stored data for week {week}")
-
     memory.remove_storyline_events_for_week(league, week)
-    context_text = week_data.get("context", "")
+    return column.write_week(league, week, week_data, feedback)
 
-    ranked = rankings.compute_power_rankings(league, week)
-    week_data["rankings"] = ranked
 
-    angle_result = narratives.find_comedic_angles(league, week, ranked, context_text)
-    narratives.apply_storyline_updates(league, week, angle_result.get("storyline_updates", []))
-    capped = narratives.cap_fraud_lens_angles(angle_result.get("team_angles", []), ranked)
+def render_playoff_week(league: dict, week: int, week_data: dict, context: str):
+    """The bracket column: results, storylines, next week's games."""
+    wr, info = week_data["writeups"], week_data["playoffs"]
+    st.markdown(f"#### _{wr['week_theme']}_")
+    champion = playoffs.status(info)["champion"]
+    if champion:
+        st.markdown(f"## 👑 {champion}")
+    st.markdown(f"## {info['round']}")
+    st.text("\n".join(playoffs.result_lines(info)).strip())
+    if wr.get("check_numbers"):
+        st.warning("Numbers in the column that aren't in the data, worth a look: "
+                   + ", ".join(wr["check_numbers"]))
+    for s in wr["storylines"]:
+        st.markdown(f"### {s['title']}")
+        st.write(s["text"])
+    for a in wr.get("awards", []):
+        st.markdown(f"**🏅 {a['title']}** — {a['team']}")
+        st.caption(a["reason"])
 
-    draft = narratives.generate_writeups(league, week, ranked, context_text, capped)
-    final = narratives.critique_and_revise(league, week, ranked, context_text, draft)
+    key = f"playoff_rewrite_{context}_{league['id']}_{week}"
+    with st.expander("🔄 Rewrite this column"):
+        feedback = st.text_input("What should change? (optional)", key=f"{key}_feedback")
+        if st.button("Rewrite", key=f"{key}_btn"):
+            with st.spinner("Rewriting..."):
+                try:
+                    regenerate_week_writeups(league, week, feedback)
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"Couldn't rewrite it: {e}")
+                    if DEBUG:
+                        st.exception(e)
+    _export_ui(league, week, week_data, context)
 
-    week_data["writeups"] = final
-    week_data["angles"] = capped
-    memory.save_week(league, week, week_data)
-    return final
+
+def _export_ui(league: dict, week: int, week_data: dict, context: str):
+    full_text = format_rankings_imessage(league["name"], week, week_data)
+    st.markdown("### Export (formatted for iMessage / group chat)")
+    st.code(full_text, language=None)
+    st.download_button(
+        "⬇️ Download TXT",
+        full_text,
+        file_name=f"week_{week}_{'playoffs' if playoffs.is_playoff_column(week_data) else 'rankings'}.txt",
+        key=f"download_{context}_{league['id']}_{week}",
+    )
 
 
 def reset_flow_state():
@@ -640,25 +667,10 @@ with tab_week:
                         "context": context_text,
                         "events": (memory.get_week(league, int(week_num)) or {}).get("events", []),
                     }
-                    memory.save_week(league, int(week_num), week_data)
-
-                    ranked = rankings.compute_power_rankings(league, int(week_num))
-                    week_data["rankings"] = ranked
-                    memory.save_week(league, int(week_num), week_data)
-
-                    angle_result = narratives.find_comedic_angles(league, int(week_num), ranked, context_text)
-                    narratives.apply_storyline_updates(league, int(week_num), angle_result.get("storyline_updates", []))
-
-                    # Deterministic, zero-extra-cost cap on the fraud/underrated framing --
-                    # two real runs showed the model can't reliably self-enforce this via
-                    # the critique prompt alone, so it's forced in code here instead.
-                    capped_angles = narratives.cap_fraud_lens_angles(angle_result.get("team_angles", []), ranked)
-
-                    draft = narratives.generate_writeups(league, int(week_num), ranked, context_text, capped_angles)
-                    final = narratives.critique_and_revise(league, int(week_num), ranked, context_text, draft)
-                    week_data["writeups"] = final
-                    week_data["angles"] = capped_angles  # kept for later single-team regeneration
-                    memory.save_week(league, int(week_num), week_data)  # also persists storyline updates (league-level)
+                    # The bracket has no table to edit, so it's carried through as pulled.
+                    if extracted.get("playoffs"):
+                        week_data["playoffs"] = extracted["playoffs"]
+                    final = column.write_week(league, int(week_num), week_data)
 
                     repeated = narratives.find_repeated_imagery(final.get("team_writeups", []))
                     if repeated:
@@ -731,7 +743,8 @@ with tab_history:
                 "What should change about the awards/recap? (optional)",
                 key=f"history_awards_feedback_{active_league_id}",
             )
-            if st.button("🏅 Redo just the awards + recap (1 call)", key="history_awards_btn"):
+            if st.button("🏅 Redo just the awards + recap (1 call)", key="history_awards_btn",
+                         disabled=playoffs.is_playoff_column(memory.get_week(league, chosen_week))):
                 with st.spinner("Rewriting awards and recap..."):
                     try:
                         wd = memory.get_week(league, int(chosen_week))

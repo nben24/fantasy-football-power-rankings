@@ -90,6 +90,12 @@ Each of these was learned from a real failure. Please don't quietly revert them.
     switch, so a shared key showed one league's ESPN id and notes under another — and Save
     would have written them there. The selected league lives in `?league=` so a refresh keeps it.
 
+11. **Playoff weeks are storylines, not a ranking.** `src/playoffs.py` takes over once ESPN's
+    regular season ends. Written as a normal week, the first one mocked two teams for "not
+    playing" when they had earned byes, and called an eliminated team "still in the playoffs".
+    Who is alive, out or resting is worked out in `playoffs.status` and handed over as fact. All
+    writing goes through `column.write_week`, so no path can write a playoff week the old way.
+
 ## Accuracy: reconciliation
 
 `data_validation.reconcile_week` proves extracted numbers against the previous week rather than
