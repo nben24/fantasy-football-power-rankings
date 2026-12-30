@@ -5,7 +5,7 @@
     python scripts/demo_site.py --shots      # also screenshot it into docs/screenshots/
 
 Everything here is fictional: team names, scores and writeups. Real leagues
-never go into tracked files (see Privacy in CLAUDE.md), so the README shows
+never go into tracked files, so the README shows
 this instead.
 """
 

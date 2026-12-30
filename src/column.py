@@ -16,6 +16,11 @@ def write_week(league: dict, week: int, week_data: dict, feedback: str = "") -> 
     memory.save_week(league, week, week_data)
     context = week_data.get("context", "")
 
+    # Storyline updates append, so a week written a second time would log its
+    # events twice. Done here so every path gets it, and only in memory: if a
+    # model call fails, the saved file still has the old events.
+    memory.remove_storyline_events_for_week(league, week)
+
     if week_data.get("playoffs"):
         final = playoffs.write_column(league, week, ranked, context, feedback)
         week_data.pop("angles", None)

@@ -384,7 +384,7 @@ pip install -r requirements-dev.txt
 python -m pytest tests/ -q
 ```
 
-**219 tests, running in a couple of seconds.** The suite uses hand-built fixtures exclusively — no
+**221 tests, running in a couple of seconds.** The suite uses hand-built fixtures exclusively — no
 screenshots, no API calls, no cost — and covers the ranking mathematics, team-name normalization
 and alias resolution, storyline lifecycle, occurrence detection, week-over-week reconciliation
 (including deliberately corrupted inputs to confirm the checks actually fail), output

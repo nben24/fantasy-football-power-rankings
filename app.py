@@ -211,13 +211,11 @@ def regenerate_week_writeups(league: dict, week: int, feedback: str = "") -> dic
     """Re-run the writing over a week's already-extracted data.
 
     Skips the vision call entirely -- the scores, context and matchups are
-    already stored. Rolls back that week's storyline events first, since
-    storyline updates append and would otherwise be logged twice.
+    already stored.
     """
     week_data = memory.get_week(league, week)
     if not week_data:
         raise ValueError(f"No stored data for week {week}")
-    memory.remove_storyline_events_for_week(league, week)
     return column.write_week(league, week, week_data, feedback)
 
 

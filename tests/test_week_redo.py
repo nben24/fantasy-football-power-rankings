@@ -3,7 +3,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from src import memory
+import pytest
+
+from src import column, memory, narratives
 from tests.mock_data import build_league_from_matchups
 
 
@@ -70,3 +72,46 @@ def test_rollback_is_idempotent_so_rewrites_dont_duplicate(tmp_path):
 
     events = memory.get_storylines(lg)[0]["events"]
     assert [e["week"] for e in events] == [1, 2]
+
+
+def _fake_writing(monkeypatch, fail=False):
+    """Stand in for the three model calls; each run logs one new storyline."""
+    monkeypatch.setattr(narratives, "find_comedic_angles", lambda *a: {
+        "team_angles": [],
+        "storyline_updates": [{"storyline_id": None, "title": "Arc", "teams": ["A"],
+                               "event_description": "won again", "status": "ongoing"}],
+    })
+
+    def generate(*a):
+        if fail:
+            raise RuntimeError("model down")
+        return {"team_writeups": []}
+
+    monkeypatch.setattr(narratives, "generate_writeups", generate)
+    monkeypatch.setattr(narratives, "critique_and_revise", lambda *a: a[-1])
+
+
+def test_writing_a_week_twice_logs_its_storylines_once(tmp_path, monkeypatch):
+    """Pressing Generate again on a written week used to log every event twice."""
+    lg = _league(tmp_path)
+    memory.add_storyline(lg, "Earlier", ["B"], 1, "week 1")
+    _fake_writing(monkeypatch)
+
+    for _ in range(2):
+        column.write_week(lg, 3, memory.get_week(lg, 3))
+
+    saved = memory.load_league(lg["id"])["storylines"]
+    assert [(s["title"], [e["week"] for e in s["events"]]) for s in saved] == [
+        ("Earlier", [1]), ("Arc", [3])]
+
+
+def test_failed_rewrite_keeps_the_saved_storylines(tmp_path, monkeypatch):
+    lg = _league(tmp_path)
+    _fake_writing(monkeypatch)
+    column.write_week(lg, 3, memory.get_week(lg, 3))
+    before = memory.load_league(lg["id"])["storylines"]
+
+    _fake_writing(monkeypatch, fail=True)
+    with pytest.raises(RuntimeError):
+        column.write_week(lg, 3, memory.get_week(lg, 3))
+    assert memory.load_league(lg["id"])["storylines"] == before

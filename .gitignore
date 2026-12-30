@@ -15,6 +15,11 @@ data/
 # the working copy stays local because it holds real names.
 reference/my_columns.md
 
+# Working notes for coding agents, kept local
+AGENTS.md
+CLAUDE.md
+docs/ARCHITECTURE.md
+
 # Run logs from the scheduled job
 logs/
 
